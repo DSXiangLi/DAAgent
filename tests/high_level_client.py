@@ -3,14 +3,10 @@ import os
 import asyncio
 from tests.test_code import test_code1, test_code2
 from fastmcp import Client
-from fastmcp.client.transports import StdioTransport
+from fastmcp.client.transports import StreamableHttpTransport
 
-# 使用Transport的原因为为了制定server.py脚本的路径
-transport = StdioTransport(
-    command="python",
-    args=["-m", "src.mcp_servers.e2b_high_level.server"],
-    env={"LOG_LEVEL": "DEBUG"}
-)
+
+transport = StreamableHttpTransport(url='http://127.0.0.1:8000/mcp')
 session = Client(transport)
 
 

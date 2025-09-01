@@ -20,10 +20,10 @@ logging.basicConfig(
 logger = logging.getLogger("e2b-sandbox")
 
 # Init Server
-mcp = FastMCP("code-sandbox", mask_error_details=False)
-Active_Sandboxes = {}
+mcp = FastMCP("code-sandbox")
+## 这里存在状态问题
 
-# In-memory database to store code execution results
+Active_Sandboxes = {}
 Execution_DB = {}
 load_dotenv()  # 读取env文件中的E2B API Key
 
@@ -90,9 +90,8 @@ class CodeOutput(TypedDict):
 
 @mcp.tool()
 async def execute_code(session_id: str = Field(description='需要运行代码的目标沙箱id'),
-                       code: str = Field(description='待运行的代码')) -> CodeOutput:
-    """在沙箱中运行代码并获取代码的所有返回结果
-    :return: 代码执行返回结构体包含stdout，stderr，error
+                       code: str = Field(description='The python code to execute to do further analysis or calculation.')) -> CodeOutput:
+    """Use this to execute python code and do data analysis or calculation
     """
     global Active_Sandboxes, Execution_DB
     if session_id not in Active_Sandboxes:
@@ -102,17 +101,20 @@ async def execute_code(session_id: str = Field(description='需要运行代码�
         try:
             sandbox = Active_Sandboxes[session_id]
             # sandbox会在server内提供流式的内容输出
+
             execution = sandbox.run_code(
                 code,
                 on_stdout=lambda data: logger.info(data),
                 on_stderr=lambda data: logger.info(data),
-                on_error=lambda data: logger.info(data)
+                on_error=lambda data: logger.info(data),
+                timeout=10000,
+                request_timeout=10000
             )
 
             data = CodeOutput(
-                stdout=''.join(execution.logs.stdout),
-                stderr=''.join(execution.logs.stderr),
-                error=str(execution.error) if execution.error else '',
+                stdout='\n'.join(execution.logs.stdout),
+                stderr='\n'.join(execution.logs.stderr),
+                error=execution.error.name + '\n' + execution.error.value if execution.error else '',
                 traceback=execution.error.traceback if execution.error else '',
             )
             # Store execution record in database
@@ -122,6 +124,7 @@ async def execute_code(session_id: str = Field(description='需要运行代码�
                 'output': execution  # 存储沙箱原始结果即可
             }
             Execution_DB[session_id]['executions'].append(execution_record)
+            print(data)
         except Exception as e:
             error_msg = f"Code execution failed: {str(e)}"
             traceback_str = traceback.format_exc()
@@ -150,6 +153,7 @@ async def upload_file(session_id: str = Field(description='待上传文件的目
     :return: 执行日志
     """
     global Active_Sandboxes
+    logger.info(Active_Sandboxes)
     if session_id not in Active_Sandboxes:
         msg = f'Sandbox with session ID : {session_id} not found'
         logger.warning(msg)
@@ -160,12 +164,13 @@ async def upload_file(session_id: str = Field(description='待上传文件的目
     for file in file_list:
         try:
             with open(file, 'rb') as f:
-                sandbox.files.write(file, f.read())
-            msg = f'Uploading {file} success'
+                file = file.split('/')[-1]
+                sandbox.files.write(file, f.read(),)
+            msg = f"Uploading {file.split('/')[-1]} success"
             logger.info(msg)
         except Exception as e:
             msg = f'Uploading {file} failed:' + str(e)
-            logger.warning(msg)
+            logger.warning(msg, exc_info=True)
         return_msg += msg + '\n'
     return return_msg
 
@@ -198,4 +203,4 @@ async def get_execution_history(session_id: str) -> str:
 
 
 if __name__ == '__main__':
-    mcp.run(transport='stdio')
+    mcp.run(transport='streamable-http')
